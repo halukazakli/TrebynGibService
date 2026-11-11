@@ -30,6 +30,13 @@ the answer is always HTTP 200, carrying GIB's own status and body:
 { "status": 422, "body": { "messages": { "errorMessages": [ ... ] } } }
 ```
 
+When GIB answers with a file (`application/pdf`, `application/octet-stream`,
+`image/*`, e.g. `GET /kdv1/beyanname/pdf`) the body carries it base64 encoded:
+
+```json
+{ "status": 200, "body": { "contentType": "application/pdf", "fileName": "...", "base64": "JVBERi0x..." } }
+```
+
 Bridge errors use other status codes: 401 unknown client, 403 taxpayer not allowed
 for the client, 400 invalid or disabled request, 502 GIB not reachable.
 

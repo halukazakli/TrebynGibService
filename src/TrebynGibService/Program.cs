@@ -103,9 +103,10 @@ app.MapPost("/api/gib", async (
         return Results.Problem($"GIB could not be reached: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
     }
 
-    logger.LogInformation("{Client}/{Taxpayer} {Method} {Path} -> {Status} in {Elapsed} ms",
-        client.Id, request.TaxpayerId, request.Method, request.Path, response.Status, watch.ElapsedMilliseconds);
-    if (options.LogBodies)
+    logger.LogInformation("{Client}/{Taxpayer} {Method} {Path} -> {Status} in {Elapsed} ms{File}",
+        client.Id, request.TaxpayerId, request.Method, request.Path, response.Status, watch.ElapsedMilliseconds,
+        response.BinaryLength is { } length ? $" (file, {length} bytes)" : "");
+    if (options.LogBodies && response.BinaryLength is null)
     {
         logger.LogInformation("Response body {Method} {Path}: {Body}", request.Method, request.Path, response.Body?.GetRawText());
     }

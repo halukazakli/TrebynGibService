@@ -24,9 +24,31 @@ public sealed class GibForwarder(HttpClient http, IOptions<GibOptions> options)
         }
 
         using var response = await http.SendAsync(message, cancellationToken);
+        var status = (int)response.StatusCode;
+        var headers = response.Content.Headers;
+        if (IsBinary(headers.ContentType?.MediaType))
+        {
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            var file = new BinaryBody(headers.ContentType!.MediaType!, FileName(headers), Convert.ToBase64String(bytes));
+            return new GibResponse(status, JsonSerializer.SerializeToElement(file, JsonOptions)) { BinaryLength = bytes.Length };
+        }
+
         var text = await response.Content.ReadAsStringAsync(cancellationToken);
-        return new GibResponse((int)response.StatusCode, ToJson(text));
+        return new GibResponse(status, ToJson(text));
     }
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    // Files (beyanname / tahakkuk PDFs) cannot travel as text, so they are passed
+    // on base64 encoded: { "contentType": "application/pdf", "fileName": ..., "base64": ... }.
+    private static bool IsBinary(string? mediaType) =>
+        mediaType is not null
+        && (mediaType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
+            || mediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase)
+            || mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase));
+
+    private static string? FileName(System.Net.Http.Headers.HttpContentHeaders headers) =>
+        headers.ContentDisposition?.FileNameStar ?? headers.ContentDisposition?.FileName?.Trim('"');
 
     // GIB answers JSON almost always; anything else (e.g. a gateway error page) is
     // passed on as a JSON string so IFS can still show it.

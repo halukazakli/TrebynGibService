@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace TrebynGibService;
 
@@ -9,4 +10,12 @@ public sealed record GibRequest(string? Method, string? Path, string? TaxpayerId
 /// What IFS gets back, always with HTTP 200 once the call reached GIB:
 /// GIB's own status code and response body, unchanged.
 /// </summary>
-public sealed record GibResponse(int Status, JsonElement? Body);
+public sealed record GibResponse(int Status, JsonElement? Body)
+{
+    /// <summary>Size of a file answer (PDF) GIB sent; null for JSON answers.</summary>
+    [JsonIgnore]
+    public int? BinaryLength { get; init; }
+}
+
+/// <summary>A file GIB answered with, base64 encoded so it fits the JSON envelope.</summary>
+public sealed record BinaryBody(string ContentType, string? FileName, string Base64);

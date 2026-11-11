@@ -106,6 +106,23 @@ public sealed class BridgeTests : IDisposable
         Assert.Equal("<html>gateway error</html>", result.GetProperty("body").GetString());
     }
 
+    [Fact]
+    public async Task Passes_a_pdf_answer_on_base64_encoded()
+    {
+        byte[] pdf = [0x25, 0x50, 0x44, 0x46, 0x2D, 0xE2, 0xE3, 0xCF, 0xD3, 0x00, 0xFF];
+        gib.RespondFile(HttpStatusCode.OK, pdf, "application/pdf", "beyanname.pdf");
+
+        var response = await CreateClient().PostAsJsonAsync("/api/gib", Envelope("GET", "/kdv1/beyanname/pdf?beyannameId=482585"));
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(200, result.GetProperty("status").GetInt32());
+        var body = result.GetProperty("body");
+        Assert.Equal("application/pdf", body.GetProperty("contentType").GetString());
+        Assert.Equal("beyanname.pdf", body.GetProperty("fileName").GetString());
+        Assert.Equal(pdf, Convert.FromBase64String(body.GetProperty("base64").GetString()!));
+        Assert.False(result.TryGetProperty("binaryLength", out _));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("wrong")]
@@ -196,6 +213,7 @@ internal sealed class FakeGibHandler : HttpMessageHandler
 {
     private HttpStatusCode status = HttpStatusCode.OK;
     private string content = "{}";
+    private (byte[] Bytes, string MediaType, string FileName)? file;
 
     public List<SentRequest> Requests { get; } = [];
 
@@ -203,6 +221,13 @@ internal sealed class FakeGibHandler : HttpMessageHandler
     {
         this.status = status;
         this.content = content;
+        file = null;
+    }
+
+    public void RespondFile(HttpStatusCode status, byte[] bytes, string mediaType, string fileName)
+    {
+        this.status = status;
+        file = (bytes, mediaType, fileName);
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -210,6 +235,13 @@ internal sealed class FakeGibHandler : HttpMessageHandler
         var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         Requests.Add(new SentRequest(request.Method, request.RequestUri!.ToString(), headers, body));
+        if (file is { } f)
+        {
+            var binary = new ByteArrayContent(f.Bytes);
+            binary.Headers.ContentType = new MediaTypeHeaderValue(f.MediaType);
+            binary.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment") { FileName = f.FileName };
+            return new HttpResponseMessage(status) { Content = binary };
+        }
         return new HttpResponseMessage(status) { Content = new StringContent(content, Encoding.UTF8) };
     }
 }
