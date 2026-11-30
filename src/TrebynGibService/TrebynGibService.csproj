@@ -7,4 +7,8 @@
     <UserSecretsId>162ef30d-84c2-4e4d-8708-90884a996378</UserSecretsId>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="11.0.0" />
+  </ItemGroup>
+
 </Project>

@@ -41,12 +41,27 @@ public sealed class BridgeOptions
 
     /// <summary>Also log request/response bodies. Bodies hold taxpayer data - keep off in production.</summary>
     public bool LogBodies { get; set; }
+
+    /// <summary>Seconds the clients read from the database are used before they are read again.</summary>
+    public int ClientRefreshSeconds { get; set; } = 30;
+
+    /// <summary>Days request_log entries are kept.</summary>
+    public int RequestLogRetentionDays { get; set; } = 90;
+
+    /// <summary>
+    /// Networks of the proxies whose X-Forwarded-For is believed (the bridge's own nginx
+    /// on the Docker network); from anywhere else the connection's address counts.
+    /// </summary>
+    public List<string> TrustedProxyNetworks { get; set; } = ["172.16.0.0/12"];
 }
 
 /// <summary>A customer IFS installation allowed to use the bridge.</summary>
 public sealed class BridgeClient
 {
     public string Id { get; set; } = "";
+
+    /// <summary>Customer name, for people (admin panel, logs).</summary>
+    public string Name { get; set; } = "";
 
     /// <summary>Hex SHA-256 of the client's secret; the secret itself is never stored.</summary>
     public string SecretSha256 { get; set; } = "";
@@ -61,4 +76,10 @@ public sealed class BridgeClient
     /// packages (POST /reference/packages), and it does not apply them itself.
     /// </summary>
     public bool MetadataMaster { get; set; }
+
+    /// <summary>When on, calls are accepted only from <see cref="AllowedIps"/>.</summary>
+    public bool IpRestrictionEnabled { get; set; }
+
+    /// <summary>Addresses ("203.0.113.10") or networks ("203.0.113.0/24") the client calls from.</summary>
+    public List<string> AllowedIps { get; set; } = [];
 }

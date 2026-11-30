@@ -282,6 +282,7 @@ public sealed class ReferenceFetcher(GibForwarder forwarder, ReferenceStore stor
 public sealed class ReferenceRefresher(
     IServiceScopeFactory scopes,
     IOptionsMonitor<BridgeOptions> bridgeOptions,
+    ClientStore clientStore,
     IOptions<GibOptions> gibOptions,
     ILogger<ReferenceRefresher> logger) : BackgroundService
 {
@@ -336,7 +337,7 @@ public sealed class ReferenceRefresher(
         var probe = gibOptions.Value.ProbeTaxpayerId;
         return !string.IsNullOrEmpty(probe)
             ? probe
-            : bridgeOptions.CurrentValue.Clients.SelectMany(client => client.TaxpayerIds).FirstOrDefault(id => id != "*");
+            : clientStore.Clients.Where(client => client.Enabled).SelectMany(client => client.TaxpayerIds).FirstOrDefault(id => id != "*");
     }
 }
 

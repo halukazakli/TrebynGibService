@@ -134,6 +134,10 @@ secret.
 | `Bridge:ReferenceDataPath` | Folder the reference data is also kept in, so it survives a restart (compose: `/app/data` volume) |
 | `Bridge:PackagePath` | Folder of the metadata packages (default `/app/packages`) |
 | `Bridge:Clients:N:MetadataMaster` | `true` for the IFS our metadata is maintained in (publishes packages) |
+| `ConnectionStrings:Bridge` | PostgreSQL of the clients and the request log (compose: `trebyn-db`, password `DB_PASSWORD` in `.env`). Empty: clients from `Bridge:Clients`, no request log |
+| `Bridge:ClientRefreshSeconds` | Seconds before the clients are read from the database again (default 30) |
+| `Bridge:RequestLogRetentionDays` | Days the request log is kept (default 90) |
+| `Bridge:TrustedProxyNetworks` | Proxies whose `X-Forwarded-For` is believed for the static-IP rule (default `172.16.0.0/12`, the bridge's nginx) |
 
 On the server, give secrets as environment variables (`Gib__Token`,
 `Bridge__Clients__0__SecretSha256`, ...). Locally use user secrets:
@@ -150,6 +154,16 @@ Hash of a client secret:
 ```powershell
 $s = "<secret>"; ([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s)))).Replace("-", "")
 ```
+
+## Clients and the admin panel
+
+With a database the clients are maintained in the **TrebynAdmin** panel
+([TrebynAdmin](https://github.com/halukazakli/TrebynAdmin), local network only): client
+ID and secret (only its SHA-256 is stored), VKN/TCKN list, active or not, static IPs
+with an on/off rule, and the metadata master. The bridge re-reads them every 30
+seconds. Every call is written to `request_log` (client, taxpayer, path, bridge and
+GIB status, duration, size, address, error) for the panel's monitor. At the first
+start on an empty database the clients of `Bridge:Clients` are taken over once.
 
 ## IFS side
 

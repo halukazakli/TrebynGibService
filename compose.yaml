@@ -1,4 +1,26 @@
 services:
+  # Clients (maintained in the TrebynAdmin panel) and the request log.
+  trebyn-db:
+    image: postgres:17-alpine
+    container_name: trebyn-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: trebyn
+      POSTGRES_USER: trebyn
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - trebyn-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trebyn -d trebyn"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
   trebyn-gib-service:
     image: ifsturkey/trebyn-gib-service:${IMAGE_TAG:-latest}
     build: .
@@ -7,9 +29,13 @@ services:
     ports:
       - "${HOST_PORT:-8080}:8080"
     env_file: .env
+    depends_on:
+      trebyn-db:
+        condition: service_healthy
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       Bridge__ReferenceDataPath: /app/data
+      ConnectionStrings__Bridge: Host=trebyn-db;Database=trebyn;Username=trebyn;Password=${DB_PASSWORD}
     volumes:
       # Metadata packages (served in /reference/bundle), written by the metadata master
       # IFS (POST /reference/packages). The container user (uid 1654) needs write access:
@@ -25,3 +51,9 @@ services:
 
 volumes:
   reference-data:
+  trebyn-db:
+
+# Fixed name: the TrebynAdmin panel (its own compose project) joins it.
+networks:
+  default:
+    name: trebyn

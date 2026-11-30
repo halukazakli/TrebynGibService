@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace TrebynGibService;
 
 /// <summary>Resolves the calling IFS installation from its HTTP Basic credentials.</summary>
-public sealed class ClientAuthenticator(IOptionsMonitor<BridgeOptions> options)
+public sealed class ClientAuthenticator(ClientStore store)
 {
     public BridgeClient? Authenticate(HttpRequest request)
     {
@@ -35,7 +35,7 @@ public sealed class ClientAuthenticator(IOptionsMonitor<BridgeOptions> options)
 
         var id = decoded[..separator];
         var secret = decoded[(separator + 1)..];
-        var client = options.CurrentValue.Clients.FirstOrDefault(c => c.Enabled && c.Id == id);
+        var client = store.Clients.FirstOrDefault(c => c.Enabled && c.Id == id);
         if (client is null)
         {
             return null;
