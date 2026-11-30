@@ -254,6 +254,23 @@ public sealed class BridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task Bundle_leaves_out_a_package_whose_version_ifs_has_installed()
+    {
+        gib.Respond(HttpStatusCode.OK, """{"data":[]}""");
+        File.WriteAllText(Path.Combine(packageFolder, "kdv1.json"),
+            """{"format":"TREBYN_METADATA_PACKAGE","declarationTypeCode":"KDV1","packageVersion":3}""");
+        File.WriteAllText(Path.Combine(packageFolder, "kdv2.json"),
+            """{"format":"TREBYN_METADATA_PACKAGE","declarationTypeCode":"KDV2","packageVersion":2}""");
+        var client = CreateClient();
+
+        var data = (await (await client.PostAsJsonAsync("/api/gib", Envelope("GET", "/reference/bundle?known=PACKAGE/KDV1:3,PACKAGE/KDV2:1")))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("body").GetProperty("data");
+
+        var package = Assert.Single(data.GetProperty("packages").EnumerateArray());
+        Assert.Equal("KDV2", package.GetProperty("declarationTypeCode").GetString());
+    }
+
+    [Fact]
     public async Task Background_refresh_fills_the_store_and_keeps_the_last_good_data_when_gib_fails()
     {
         gib.Respond(HttpStatusCode.OK, """{"data":[{"kod":"034272","ad":"Kadikoy"}]}""");

@@ -349,9 +349,9 @@ public sealed class MetadataPackages(IOptionsMonitor<BridgeOptions> options, ILo
 {
     public const string Format = "TREBYN_METADATA_PACKAGE";
 
-    public JsonArray Read()
+    public List<JsonObject> Read()
     {
-        var packages = new JsonArray();
+        var packages = new List<JsonObject>();
         var folder = options.CurrentValue.PackagePath;
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
         {
@@ -386,7 +386,8 @@ public sealed class MetadataPackages(IOptionsMonitor<BridgeOptions> options, ILo
 /// <summary>
 /// Answers the /reference/ paths of the /api/gib envelope (GET only):
 /// /reference/bundle[?known=name:hash,name:hash] - everything IFS refreshes from, in
-/// one answer; sources whose hash IFS already has come without items (unchanged);
+/// one answer; sources whose hash IFS already has come without items (unchanged),
+/// and a package whose version IFS has (known=PACKAGE/KDV1:3) is left out;
 /// /reference/{source} - one source, e.g. /reference/taxOffices or /reference/codes/KDV1.
 /// Items come from the store; a source never fetched yet is fetched from GIB first.
 /// Answers have GIB's shape ({ "data": ... }) so IFS reads them like GIB answers.
@@ -455,9 +456,19 @@ public sealed class ReferenceData(ReferenceStore store, ReferenceFetcher fetcher
         {
             ["generatedAt"] = DateTimeOffset.UtcNow.ToString("O"),
             ["sources"] = sources,
-            ["packages"] = packages.Read(),
+            ["packages"] = NewPackages(known),
         });
     }
+
+    // The published packages, except those whose version IFS reports as installed.
+    private JsonArray NewPackages(Dictionary<string, string> known) =>
+        new(packages.Read()
+            .Where(package => known.GetValueOrDefault(PackagePrefix + package["declarationTypeCode"]?.GetValue<string>())
+                              != package["packageVersion"]?.ToJsonString())
+            .Select(package => (JsonNode)package)
+            .ToArray());
+
+    private const string PackagePrefix = "PACKAGE/";
 
     // known=taxOffices:1A2B...,codes/KDV1:3C4D... (URL encoded or not).
     private static Dictionary<string, string> KnownHashes(string query)
