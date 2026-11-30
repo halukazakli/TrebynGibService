@@ -26,6 +26,14 @@ public static partial class RequestValidator
             return "Path must be a relative GIB API path starting with '/'.";
         }
 
+        // Reference data is answered by the bridge itself (ReferenceData), read only.
+        if (ReferenceData.IsReferencePath(path))
+        {
+            return request.Method.Equals("GET", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : "Reference data can only be read (GET).";
+        }
+
         var route = path.Split('?')[0];
         if (!options.AllowedPathPrefixes.Any(prefix => route.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
         {

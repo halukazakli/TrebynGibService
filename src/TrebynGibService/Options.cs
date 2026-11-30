@@ -30,6 +30,15 @@ public sealed class BridgeOptions
     /// <summary>Paths containing any of these are refused (e.g. "onayla" on a test bridge).</summary>
     public List<string> BlockedPathFragments { get; set; } = [];
 
+    /// <summary>Hours between background refreshes of the GIB reference data (/reference/...); 0 turns it off.</summary>
+    public int ReferenceRefreshHours { get; set; } = 6;
+
+    /// <summary>Folder the reference data is also kept in, so it survives a restart; empty keeps it in memory only.</summary>
+    public string ReferenceDataPath { get; set; } = "";
+
+    /// <summary>Folder of the metadata packages (*.json) served in /reference/bundle.</summary>
+    public string PackagePath { get; set; } = "/app/packages";
+
     /// <summary>Also log request/response bodies. Bodies hold taxpayer data - keep off in production.</summary>
     public bool LogBodies { get; set; }
 }

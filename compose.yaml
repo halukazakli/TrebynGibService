@@ -9,8 +9,17 @@ services:
     env_file: .env
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      Bridge__ReferenceDataPath: /app/data
+    volumes:
+      # Metadata packages we publish (served in /reference/bundle): drop a new *.json here.
+      - ./packages:/app/packages:ro
+      # Last good GIB reference data, so it survives a restart while GIB is down.
+      - reference-data:/app/data
     logging:
       driver: json-file
       options:
         max-size: "20m"
         max-file: "5"
+
+volumes:
+  reference-data:

@@ -8,6 +8,11 @@ builder.Services.Configure<GibOptions>(builder.Configuration.GetSection(GibOptio
 builder.Services.Configure<BridgeOptions>(builder.Configuration.GetSection(BridgeOptions.Section));
 builder.Services.AddSingleton<ClientAuthenticator>();
 builder.Services.AddTransient<GibConnectivityCheck>();
+builder.Services.AddSingleton<ReferenceStore>();
+builder.Services.AddSingleton<MetadataPackages>();
+builder.Services.AddTransient<ReferenceFetcher>();
+builder.Services.AddTransient<ReferenceData>();
+builder.Services.AddHostedService<ReferenceRefresher>();
 builder.Services.AddHttpClient<GibForwarder>((services, http) =>
 {
     var gib = services.GetRequiredService<IOptions<GibOptions>>().Value;
@@ -63,6 +68,7 @@ app.MapPost("/api/gib", async (
     ClientAuthenticator authenticator,
     IOptionsMonitor<BridgeOptions> bridgeOptions,
     GibForwarder forwarder,
+    ReferenceData referenceData,
     ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
@@ -95,7 +101,19 @@ app.MapPost("/api/gib", async (
     GibResponse response;
     try
     {
-        response = await forwarder.ForwardAsync(request, cancellationToken);
+        if (ReferenceData.IsReferencePath(request.Path))
+        {
+            var reference = await referenceData.GetAsync(request.Path!, request.TaxpayerId!, cancellationToken);
+            if (reference is null)
+            {
+                return Results.Problem("Unknown reference data path.", statusCode: StatusCodes.Status400BadRequest);
+            }
+            response = reference;
+        }
+        else
+        {
+            response = await forwarder.ForwardAsync(request, cancellationToken);
+        }
     }
     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
     {
