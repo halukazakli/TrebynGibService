@@ -55,4 +55,10 @@ public sealed class BridgeClient
     public List<string> TaxpayerIds { get; set; } = [];
 
     public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// The IFS installation our metadata is maintained in: only it may publish metadata
+    /// packages (POST /reference/packages), and it does not apply them itself.
+    /// </summary>
+    public bool MetadataMaster { get; set; }
 }

@@ -14,6 +14,7 @@ namespace TrebynGibService.Tests;
 public sealed class BridgeTests : IDisposable
 {
     private const string ClientId = "ifs-demo";
+    private const string CustomerId = "customer";
     private const string Secret = "s3cret";
     private const string Taxpayer = "8600897228";
 
@@ -38,6 +39,10 @@ public sealed class BridgeTests : IDisposable
                 ["Bridge:Clients:0:Id"] = ClientId,
                 ["Bridge:Clients:0:SecretSha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Secret))),
                 ["Bridge:Clients:0:TaxpayerIds:0"] = Taxpayer,
+                ["Bridge:Clients:0:MetadataMaster"] = "true",
+                ["Bridge:Clients:1:Id"] = CustomerId,
+                ["Bridge:Clients:1:SecretSha256"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Secret))),
+                ["Bridge:Clients:1:TaxpayerIds:0"] = Taxpayer,
             }));
             builder.ConfigureServices(services =>
                 services.AddHttpClient<GibForwarder>().ConfigurePrimaryHttpMessageHandler(() => gib));
@@ -50,16 +55,19 @@ public sealed class BridgeTests : IDisposable
         Directory.Delete(packageFolder, recursive: true);
     }
 
-    private HttpClient CreateClient(string? secret = Secret)
+    private HttpClient CreateClient(string? secret = Secret, string clientId = ClientId)
     {
         var client = factory.CreateClient();
         if (secret is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
-                Convert.ToBase64String(Encoding.UTF8.GetBytes($"{ClientId}:{secret}")));
+                Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{secret}")));
         }
         return client;
     }
+
+    private static object Package(string type, int version) =>
+        new { format = "TREBYN_METADATA_PACKAGE", declarationTypeCode = type, packageVersion = version, tabs = Array.Empty<object>() };
 
     private static object Envelope(string method, string path, string taxpayer = Taxpayer, object? body = null) =>
         new { method, path, taxpayerId = taxpayer, body };
@@ -268,6 +276,54 @@ public sealed class BridgeTests : IDisposable
 
         var package = Assert.Single(data.GetProperty("packages").EnumerateArray());
         Assert.Equal("KDV2", package.GetProperty("declarationTypeCode").GetString());
+    }
+
+    [Fact]
+    public async Task Master_publishes_packages_that_customers_then_get_in_the_bundle()
+    {
+        gib.Respond(HttpStatusCode.OK, """{"data":[]}""");
+        var master = CreateClient();
+
+        var published = await (await master.PostAsJsonAsync("/api/gib", Envelope("POST", "/reference/packages", body: Package("KDV1", 4))))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var lower = await (await master.PostAsJsonAsync("/api/gib", Envelope("POST", "/reference/packages", body: Package("KDV1", 4))))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var list = await (await master.PostAsJsonAsync("/api/gib", Envelope("GET", "/reference/packages")))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var bundle = (await (await CreateClient(clientId: CustomerId).PostAsJsonAsync("/api/gib", Envelope("GET", "/reference/bundle")))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("body").GetProperty("data");
+
+        Assert.Equal(200, published.GetProperty("status").GetInt32());
+        Assert.True(File.Exists(Path.Combine(packageFolder, "kdv1.json")));
+        Assert.Equal(409, lower.GetProperty("status").GetInt32());
+        Assert.Contains("Version 4 of KDV1 is published", lower.GetProperty("body").GetProperty("messages").GetProperty("errorMessages")[0].GetProperty("message").GetString());
+        Assert.Equal(4, list.GetProperty("body").GetProperty("data")[0].GetProperty("packageVersion").GetInt32());
+        Assert.Equal(4, Assert.Single(bundle.GetProperty("packages").EnumerateArray()).GetProperty("packageVersion").GetInt32());
+        Assert.False(bundle.GetProperty("client").GetProperty("metadataMaster").GetBoolean());
+        Assert.Equal(CustomerId, bundle.GetProperty("client").GetProperty("id").GetString());
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("GET")]
+    public async Task Only_the_metadata_master_may_use_the_packages_path(string method)
+    {
+        var response = await (await CreateClient(clientId: CustomerId).PostAsJsonAsync("/api/gib",
+            Envelope(method, "/reference/packages", body: method == "POST" ? Package("KDV1", 9) : null))).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(403, response.GetProperty("status").GetInt32());
+        Assert.False(File.Exists(Path.Combine(packageFolder, "kdv1.json")));
+    }
+
+    [Fact]
+    public async Task Bundle_tells_the_master_that_it_is_the_master()
+    {
+        gib.Respond(HttpStatusCode.OK, """{"data":[]}""");
+
+        var bundle = (await (await CreateClient().PostAsJsonAsync("/api/gib", Envelope("GET", "/reference/bundle")))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("body").GetProperty("data");
+
+        Assert.True(bundle.GetProperty("client").GetProperty("metadataMaster").GetBoolean());
     }
 
     [Fact]

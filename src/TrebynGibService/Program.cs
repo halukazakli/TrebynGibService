@@ -103,7 +103,7 @@ app.MapPost("/api/gib", async (
     {
         if (ReferenceData.IsReferencePath(request.Path))
         {
-            var reference = await referenceData.GetAsync(request.Path!, request.TaxpayerId!, cancellationToken);
+            var reference = await referenceData.AnswerAsync(request, client, cancellationToken);
             if (reference is null)
             {
                 return Results.Problem("Unknown reference data path.", statusCode: StatusCodes.Status400BadRequest);

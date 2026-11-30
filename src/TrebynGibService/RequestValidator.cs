@@ -26,10 +26,12 @@ public static partial class RequestValidator
             return "Path must be a relative GIB API path starting with '/'.";
         }
 
-        // Reference data is answered by the bridge itself (ReferenceData), read only.
+        // Reference data is answered by the bridge itself (ReferenceData): read only,
+        // except publishing a metadata package (POST /reference/packages, master only).
         if (ReferenceData.IsReferencePath(path))
         {
             return request.Method.Equals("GET", StringComparison.OrdinalIgnoreCase)
+                   || (request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase) && ReferenceData.IsPublishPath(path))
                 ? null
                 : "Reference data can only be read (GET).";
         }

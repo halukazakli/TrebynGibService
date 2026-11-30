@@ -83,11 +83,18 @@ also be read on its own, e.g. `/reference/taxOffices` or `/reference/codes/KDV1`
 | `sgkProvinces/MUHSGK`, `sgkDistricts/MUHSGK` | `/muhsgk/sicil/il`, `/muhsgk/sicil/tum-ilceler` | `code`, `name` (`provinceCode`) |
 
 **Metadata packages.** What GIB does not serve - declaration types, tabs, sections,
-fields, column lists, our own code lists, setup templates - we publish ourselves as
-`*.json` files in `Bridge:PackagePath` (`/app/packages`, mounted from `./packages`).
-Each file needs `"format": "TREBYN_METADATA_PACKAGE"`, `declarationTypeCode` and
-`packageVersion`; IFS applies a package when its version is newer than the one it
-has. Publishing a new version is copying the file to the server - no new image.
+fields, our own code lists, setup templates - we publish ourselves: one
+`<type>.json` per declaration type in `Bridge:PackagePath` (`/app/packages`, mounted
+from `./packages`, writable for uid 1654). Each needs `"format": "TREBYN_METADATA_PACKAGE"`,
+`declarationTypeCode` and `packageVersion`; IFS applies a package when its version
+is newer than the one it has.
+
+The IFS installation our metadata is maintained in is the client with
+`MetadataMaster: true` (`Bridge__Clients__N__MetadataMaster=true`). Only it may use
+`/reference/packages`: `GET` lists the published versions, `POST` with a package as
+`body` publishes it (its version must exceed the published one; 409 otherwise).
+The bundle tells every client whether it is the master (`client.metadataMaster`);
+the master IFS shows "Publish Metadata Package" and does not apply packages itself.
 
 `GET /health` returns `"OK"` without credentials (process is up).
 
@@ -126,6 +133,7 @@ secret.
 | `Bridge:ReferenceRefreshHours` | Hours between background refreshes of the reference data (default 6; 0 turns it off) |
 | `Bridge:ReferenceDataPath` | Folder the reference data is also kept in, so it survives a restart (compose: `/app/data` volume) |
 | `Bridge:PackagePath` | Folder of the metadata packages (default `/app/packages`) |
+| `Bridge:Clients:N:MetadataMaster` | `true` for the IFS our metadata is maintained in (publishes packages) |
 
 On the server, give secrets as environment variables (`Gib__Token`,
 `Bridge__Clients__0__SecretSha256`, ...). Locally use user secrets:

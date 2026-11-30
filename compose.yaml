@@ -11,8 +11,10 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       Bridge__ReferenceDataPath: /app/data
     volumes:
-      # Metadata packages we publish (served in /reference/bundle): drop a new *.json here.
-      - ./packages:/app/packages:ro
+      # Metadata packages (served in /reference/bundle), written by the metadata master
+      # IFS (POST /reference/packages). The container user (uid 1654) needs write access:
+      #   docker run --rm -v ./packages:/p alpine chown 1654 /p
+      - ./packages:/app/packages
       # Last good GIB reference data, so it survives a restart while GIB is down.
       - reference-data:/app/data
     logging:

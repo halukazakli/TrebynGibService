@@ -342,10 +342,11 @@ public sealed class ReferenceRefresher(
 
 /// <summary>
 /// Metadata packages we publish ourselves (declaration types, tabs, sections, fields,
-/// code lists GIB does not serve, setup templates): *.json files in
-/// Bridge:PackagePath, dropped there to publish a new version - no new image needed.
+/// code lists GIB does not serve, setup templates): one &lt;type&gt;.json file per
+/// declaration type in Bridge:PackagePath. The master IFS publishes them
+/// (POST /reference/packages); a file copied there works as well.
 /// </summary>
-public sealed class MetadataPackages(IOptionsMonitor<BridgeOptions> options, ILogger<MetadataPackages> logger)
+public sealed partial class MetadataPackages(IOptionsMonitor<BridgeOptions> options, ILogger<MetadataPackages> logger)
 {
     public const string Format = "TREBYN_METADATA_PACKAGE";
 
@@ -381,14 +382,70 @@ public sealed class MetadataPackages(IOptionsMonitor<BridgeOptions> options, ILo
         }
         return packages;
     }
+
+    /// <summary>Version and export time of the package published for each declaration type.</summary>
+    public JsonArray Published() =>
+        new(Read()
+            .Select(package => (JsonNode)new JsonObject
+            {
+                ["declarationTypeCode"] = package["declarationTypeCode"]?.DeepClone(),
+                ["packageVersion"] = package["packageVersion"]?.DeepClone(),
+                ["exportedAt"] = package["exportedAt"]?.DeepClone(),
+            })
+            .ToArray());
+
+    /// <summary>
+    /// Publishes a package: it replaces the one of its declaration type, whose version
+    /// it must exceed (customers apply a package only when its version is above theirs).
+    /// </summary>
+    /// <returns>An error message, or null when published.</returns>
+    public string? Publish(JsonObject package)
+    {
+        var folder = options.CurrentValue.PackagePath;
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return "This bridge has no package folder (Bridge:PackagePath).";
+        }
+        if (package["format"]?.GetValue<string>() != Format)
+        {
+            return $"Not a {Format} document.";
+        }
+        if (package["declarationTypeCode"]?.GetValue<string>() is not { } type || !TypeCodePattern().IsMatch(type))
+        {
+            return "declarationTypeCode must be 1-20 upper-case letters, digits or _.";
+        }
+        if (package["packageVersion"] is not JsonValue versionValue || !versionValue.TryGetValue(out int version) || version <= 0)
+        {
+            return "packageVersion must be a whole number above 0.";
+        }
+
+        var published = Read().FirstOrDefault(p => p["declarationTypeCode"]?.GetValue<string>() == type);
+        if (published?["packageVersion"] is JsonValue current && current.TryGetValue(out int currentVersion) && version <= currentVersion)
+        {
+            return $"Version {currentVersion} of {type} is published; a new package needs a higher version.";
+        }
+
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, type.ToLowerInvariant() + ".json");
+        var temporary = file + ".tmp";
+        File.WriteAllText(temporary, package.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temporary, file, overwrite: true);
+        logger.LogInformation("Metadata package {Type} version {Version} published to {File}", type, version, file);
+        return null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Z0-9_]{1,20}$")]
+    private static partial System.Text.RegularExpressions.Regex TypeCodePattern();
 }
 
 /// <summary>
-/// Answers the /reference/ paths of the /api/gib envelope (GET only):
+/// Answers the /reference/ paths of the /api/gib envelope:
 /// /reference/bundle[?known=name:hash,name:hash] - everything IFS refreshes from, in
 /// one answer; sources whose hash IFS already has come without items (unchanged),
 /// and a package whose version IFS has (known=PACKAGE/KDV1:3) is left out;
-/// /reference/{source} - one source, e.g. /reference/taxOffices or /reference/codes/KDV1.
+/// /reference/{source} - one source, e.g. /reference/taxOffices or /reference/codes/KDV1;
+/// GET /reference/packages - the published packages (master only);
+/// POST /reference/packages - publishes the package in the body (master only).
 /// Items come from the store; a source never fetched yet is fetched from GIB first.
 /// Answers have GIB's shape ({ "data": ... }) so IFS reads them like GIB answers.
 /// </summary>
@@ -396,17 +453,47 @@ public sealed class ReferenceData(ReferenceStore store, ReferenceFetcher fetcher
 {
     public const string PathPrefix = "/reference/";
 
+    private const string PackagesPath = PathPrefix + "packages";
+
     public static bool IsReferencePath(string? path) =>
         path is not null && path.StartsWith(PathPrefix, StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsPublishPath(string? path) =>
+        path is not null && path.Split('?')[0].TrimEnd('/').Equals(PackagesPath, StringComparison.OrdinalIgnoreCase);
+
     /// <returns>null when the path is not a known reference path.</returns>
-    public async Task<GibResponse?> GetAsync(string path, string taxpayerId, CancellationToken cancellationToken)
+    public async Task<GibResponse?> AnswerAsync(GibRequest request, BridgeClient client, CancellationToken cancellationToken)
     {
+        var path = request.Path!;
+        var taxpayerId = request.TaxpayerId!;
+        if (IsPublishPath(path))
+        {
+            if (!client.MetadataMaster)
+            {
+                return Refused(StatusCodes.Status403Forbidden, "Only the metadata master may read or publish metadata packages.");
+            }
+            if (request.Method!.Equals("GET", StringComparison.OrdinalIgnoreCase))
+            {
+                return Answer(packages.Published());
+            }
+            if (request.Body is not { ValueKind: JsonValueKind.Object } body || JsonNode.Parse(body.GetRawText()) is not JsonObject package)
+            {
+                return Refused(StatusCodes.Status400BadRequest, "The body must be a metadata package.");
+            }
+            return packages.Publish(package) is { } error
+                ? Refused(StatusCodes.Status409Conflict, error)
+                : Answer(new JsonObject
+                {
+                    ["declarationTypeCode"] = package["declarationTypeCode"]?.DeepClone(),
+                    ["packageVersion"] = package["packageVersion"]?.DeepClone(),
+                });
+        }
+
         var parts = path[PathPrefix.Length..].Split('?', 2);
         var name = parts[0].Trim('/');
         if (name.Equals("bundle", StringComparison.OrdinalIgnoreCase))
         {
-            return await BundleAsync(taxpayerId, KnownHashes(parts.Length > 1 ? parts[1] : ""), cancellationToken);
+            return await BundleAsync(client, taxpayerId, KnownHashes(parts.Length > 1 ? parts[1] : ""), cancellationToken);
         }
 
         if (ReferenceSources.Find(name) is not { } source)
@@ -422,8 +509,8 @@ public sealed class ReferenceData(ReferenceStore store, ReferenceFetcher fetcher
     }
 
     // Every source with its items (null when it never succeeded) and the time GIB
-    // gave them, plus the published metadata packages.
-    private async Task<GibResponse> BundleAsync(string taxpayerId, Dictionary<string, string> known, CancellationToken cancellationToken)
+    // gave them, the published metadata packages, and what the calling client is.
+    private async Task<GibResponse> BundleAsync(BridgeClient client, string taxpayerId, Dictionary<string, string> known, CancellationToken cancellationToken)
     {
         var sources = new JsonObject();
         foreach (var source in ReferenceSources.All)
@@ -455,6 +542,7 @@ public sealed class ReferenceData(ReferenceStore store, ReferenceFetcher fetcher
         return Answer(new JsonObject
         {
             ["generatedAt"] = DateTimeOffset.UtcNow.ToString("O"),
+            ["client"] = new JsonObject { ["id"] = client.Id, ["metadataMaster"] = client.MetadataMaster },
             ["sources"] = sources,
             ["packages"] = NewPackages(known),
         });
@@ -491,6 +579,16 @@ public sealed class ReferenceData(ReferenceStore store, ReferenceFetcher fetcher
         }
         return known;
     }
+
+    // Refusals in GIB's shape, so IFS shows them like GIB errors.
+    private static GibResponse Refused(int status, string message) =>
+        new(status, JsonSerializer.SerializeToElement(new JsonObject
+        {
+            ["messages"] = new JsonObject
+            {
+                ["errorMessages"] = new JsonArray(new JsonObject { ["message"] = message, ["messageType"] = "ERROR" }),
+            },
+        }));
 
     private static GibResponse Answer(JsonNode data) =>
         new(StatusCodes.Status200OK, JsonSerializer.SerializeToElement(new JsonObject { ["data"] = data }));
